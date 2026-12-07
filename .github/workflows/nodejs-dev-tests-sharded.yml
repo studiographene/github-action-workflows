@@ -1,0 +1,412 @@
+name: Studiographene NodeJs Sharded Developer Tests
+
+# Standalone reusable workflow that runs Vitest or Jest developer tests split across N
+# parallel shards, then merges the reports and coverage in a single job.
+# The test runner is detected automatically from package.json (override with dev_test_runner).
+# It is separate from nodejs-ci.yml on purpose: call it from your own ci.yml in addition
+# to nodejs-ci.yml (with run_dev_test: false there) for repositories with large test suites.
+
+on:
+  workflow_call:
+    secrets:
+      NPM_TOKEN:
+        description: "A GitHub PersonalAccessToken used to access GitHub package registry. If not defined, default GITHUB_TOKEN is used."
+        required: false
+      PULSE_HMAC_SECRET:
+        description: "A secret key to generate HMAC for Pulse API. Used to send the test coverage report to Pulse."
+        required: false
+    inputs:
+      dev_test_shards:
+        description: "Number of parallel shards (integer from 1 to 16). Default = 4"
+        type: number
+        required: false
+        default: 4
+      job_runner:
+        description: "Runner for the shard and merge jobs. Default = ubuntu-latest"
+        type: string
+        required: false
+        default: "ubuntu-latest"
+      package_manager:
+        description: "npm, yarn or pnpm"
+        type: string
+        required: false
+        default: "npm"
+      developer_tests_container_image:
+        description: "Container image for the shard and merge jobs. It must contain /root/generate-dev-test-coverage-report.cjs. Use a ghcr.io image: it is pulled with the workflow GITHUB_TOKEN, which avoids the anonymous pull rate limits of public registries such as public.ecr.aws"
+        type: string
+        required: false
+        default: "ghcr.io/studiographene/ci:node-20-buster-slim-v5"
+      dev_test_branch:
+        description: "Comma separated branches to run the developer tests on"
+        type: string
+        required: false
+        default: dev
+      dev_test_node_options:
+        description: "NODE_OPTIONS applied to the test and merge steps. Default = --max-old-space-size=4096"
+        type: string
+        required: false
+        default: "--max-old-space-size=4096"
+      dev_test_runner:
+        description: "Test runner: auto, vitest or jest. auto picks the runner from the test script and dependencies in package.json. Default = auto"
+        type: string
+        required: false
+        default: "auto"
+      dev_test_shard_args:
+        description: "Arguments appended to the test script on each shard, in addition to --shard=i/N. Empty uses the runner default: --reporter=blob for Vitest, --coverageThreshold={} for Jest. Setting it replaces that default. Coverage must be enabled by the repo test script (for example vitest run --coverage), or added here with --coverage but not both, as Vitest rejects a duplicate --coverage flag. For Jest, --coverageReporters=json is always added so each shard writes coverage-final.json"
+        type: string
+        required: false
+        default: ""
+      dev_test_blob_directory:
+        description: "Vitest only. Directory where Vitest writes the blob reports. Default = .vitest/blob"
+        type: string
+        required: false
+        default: ".vitest/blob"
+      dev_test_merge_command:
+        description: "Command that merges the shard reports and produces coverage, replacing the default. Default for Vitest = vitest --merge-reports --coverage, run through npx (npm) or exec (yarn/pnpm). Default for Jest = nyc report on the shard coverage-final.json files, plus a merged JUnit report.xml"
+        type: string
+        required: false
+        default: ""
+      dev_test_coverage_report_directory:
+        description: "Location of the merged test coverage report"
+        type: string
+        required: false
+        default: "coverage"
+      send_dev_test_coverage_report_to_pulse:
+        description: "A boolean value to enable sending the test coverage report to Pulse"
+        type: boolean
+        required: false
+        default: false
+      developer_tests_before_step_command:
+        description: "Command to execute at the start of each shard and the merge job"
+        type: string
+        required: false
+        default: ""
+      developer_tests_after_step_command:
+        description: "Command to execute at the end of the merge job"
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  prepare:
+    name: prepare_shards
+    runs-on: ubuntu-latest
+    if: ${{ !(contains(fromJSON('["github-actions[bot]", "dependabot[bot]"]'), github.actor)) && (github.event_name != 'issue_comment') && contains(inputs.dev_test_branch, github.event.pull_request.base.ref) }}
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Validate inputs and build shard matrix
+        id: matrix
+        env:
+          SHARDS: ${{ inputs.dev_test_shards }}
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+          TEST_RUNNER: ${{ inputs.dev_test_runner }}
+        run: |
+          case "$PACKAGE_MANAGER" in
+            npm|yarn|pnpm) ;;
+            *) echo "::error::package_manager must be npm, yarn or pnpm"; exit 1 ;;
+          esac
+          case "$TEST_RUNNER" in
+            auto|vitest|jest) ;;
+            *) echo "::error::dev_test_runner must be auto, vitest or jest"; exit 1 ;;
+          esac
+          if ! [[ "$SHARDS" =~ ^[0-9]+$ ]] || [ "$SHARDS" -lt 1 ] || [ "$SHARDS" -gt 16 ]; then
+            echo "::error::dev_test_shards must be an integer between 1 and 16"
+            exit 1
+          fi
+          echo "matrix=$(seq 1 "$SHARDS" | jq -cs '.')" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: developer_tests_shard_${{ matrix.shard }}
+    needs: prepare
+    runs-on: ${{ inputs.job_runner }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    container:
+      image: ${{ inputs.developer_tests_container_image }}
+      credentials:
+        username: ${{ startsWith(inputs.developer_tests_container_image, 'ghcr.io/') && github.actor || '' }}
+        password: ${{ startsWith(inputs.developer_tests_container_image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Developer Tests before step
+        if: ${{ inputs.developer_tests_before_step_command != '' }}
+        run: |
+          ${{ inputs.developer_tests_before_step_command }}
+      - name: Detect test runner
+        id: detect
+        env:
+          RUNNER_INPUT: ${{ inputs.dev_test_runner }}
+        run: |
+          runner="$RUNNER_INPUT"
+          if [ "$runner" = "auto" ]; then
+            runner=$(node -e '
+              const p = require("./package.json");
+              const deps = { ...p.dependencies, ...p.devDependencies };
+              const t = (p.scripts && p.scripts.test) || "";
+              if (/vitest/.test(t)) console.log("vitest");
+              else if (/jest/.test(t)) console.log("jest");
+              else if (deps.vitest) console.log("vitest");
+              else if (deps.jest) console.log("jest");
+            ')
+          fi
+          case "$runner" in
+            vitest|jest) ;;
+            *) echo "::error::Could not detect the test runner from package.json. Set dev_test_runner to vitest or jest."; exit 1 ;;
+          esac
+          echo "Using test runner: $runner"
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-${{ inputs.package_manager }}-sharded-${{ hashFiles('**/package-lock.json', '**/package.json', '**/yarn.lock', '**/pnpm-lock.yaml') }}
+      - name: Install dependencies
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          ${{ inputs.package_manager }} install
+      - name: Developer tests (shard ${{ matrix.shard }}/${{ inputs.dev_test_shards }})
+        env:
+          NODE_OPTIONS: ${{ inputs.dev_test_node_options }}
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+          RUNNER: ${{ steps.detect.outputs.runner }}
+          SHARD_ARGS: ${{ inputs.dev_test_shard_args }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.dev_test_shards }}
+        run: |
+          args="$SHARD_ARGS"
+          extra=""
+          if [ -z "$args" ]; then
+            if [ "$RUNNER" = "vitest" ]; then args="--reporter=blob"; else args="--coverageThreshold={}"; fi
+          fi
+          # Each Jest shard must write coverage-final.json so the coverage can be merged.
+          if [ "$RUNNER" = "jest" ]; then extra="--coverageReporters=json"; fi
+          # npm needs "--" to forward arguments to the script. yarn and pnpm append them
+          # directly, and a "--" would make the runner treat the flags as file filters.
+          # $args and $extra are left unquoted on purpose so each flag is passed separately.
+          # shellcheck disable=SC2086
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm run test -- "--shard=$SHARD/$SHARDS" $args $extra
+          else
+            "$PACKAGE_MANAGER" run test "--shard=$SHARD/$SHARDS" $args $extra
+          fi
+      - name: Upload Vitest blob report
+        if: ${{ !cancelled() && steps.detect.outputs.runner == 'vitest' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-blob-report-${{ matrix.shard }}
+          path: ${{ inputs.dev_test_blob_directory }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload Jest coverage and JUnit report
+        if: ${{ !cancelled() && steps.detect.outputs.runner == 'jest' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jest-coverage-${{ matrix.shard }}
+          path: |
+            ${{ inputs.dev_test_coverage_report_directory }}/coverage-final.json
+            ${{ inputs.dev_test_coverage_report_directory }}/report.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: developer_tests_merge
+    needs: [prepare, shard]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ${{ inputs.job_runner }}
+    permissions:
+      contents: read
+      packages: read
+      issues: write
+      discussions: write
+      pull-requests: write
+      security-events: write
+    container:
+      image: ${{ inputs.developer_tests_container_image }}
+      credentials:
+        username: ${{ startsWith(inputs.developer_tests_container_image, 'ghcr.io/') && github.actor || '' }}
+        password: ${{ startsWith(inputs.developer_tests_container_image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Developer Tests before step
+        if: ${{ inputs.developer_tests_before_step_command != '' }}
+        run: |
+          ${{ inputs.developer_tests_before_step_command }}
+      - name: Detect test runner
+        id: detect
+        env:
+          RUNNER_INPUT: ${{ inputs.dev_test_runner }}
+        run: |
+          runner="$RUNNER_INPUT"
+          if [ "$runner" = "auto" ]; then
+            runner=$(node -e '
+              const p = require("./package.json");
+              const deps = { ...p.dependencies, ...p.devDependencies };
+              const t = (p.scripts && p.scripts.test) || "";
+              if (/vitest/.test(t)) console.log("vitest");
+              else if (/jest/.test(t)) console.log("jest");
+              else if (deps.vitest) console.log("vitest");
+              else if (deps.jest) console.log("jest");
+            ')
+          fi
+          case "$runner" in
+            vitest|jest) ;;
+            *) echo "::error::Could not detect the test runner from package.json. Set dev_test_runner to vitest or jest."; exit 1 ;;
+          esac
+          echo "Using test runner: $runner"
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-${{ inputs.package_manager }}-sharded-${{ hashFiles('**/package-lock.json', '**/package.json', '**/yarn.lock', '**/pnpm-lock.yaml') }}
+      - name: Install dependencies
+        if: ${{ steps.detect.outputs.runner == 'vitest' }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          ${{ inputs.package_manager }} install
+      - name: Download Vitest blob reports
+        if: ${{ steps.detect.outputs.runner == 'vitest' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vitest-blob-report-*
+          path: ${{ inputs.dev_test_blob_directory }}
+          merge-multiple: true
+      - name: Download Jest coverage reports
+        if: ${{ steps.detect.outputs.runner == 'jest' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: jest-coverage-*
+          path: .shard-coverage
+      - name: Merge reports and coverage
+        id: developer_tests
+        env:
+          NODE_OPTIONS: ${{ inputs.dev_test_node_options }}
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+          MERGE_COMMAND: ${{ inputs.dev_test_merge_command }}
+          RUNNER: ${{ steps.detect.outputs.runner }}
+          COVERAGE_DIR: ${{ inputs.dev_test_coverage_report_directory }}
+          SHARDS: ${{ inputs.dev_test_shards }}
+        run: |
+          if [ -n "$MERGE_COMMAND" ]; then
+            sh -c "$MERGE_COMMAND"
+          elif [ "$RUNNER" = "vitest" ]; then
+            if [ "$PACKAGE_MANAGER" = "npm" ]; then
+              npx vitest --merge-reports --coverage
+            else
+              "$PACKAGE_MANAGER" exec vitest --merge-reports --coverage
+            fi
+          else
+            # Jest: merge the per-shard Istanbul coverage with nyc, then combine the JUnit files.
+            rm -rf .nyc_output
+            mkdir -p .nyc_output "$COVERAGE_DIR"
+            n=0
+            for f in $(find .shard-coverage -name coverage-final.json | sort); do
+              n=$((n + 1))
+              cp "$f" ".nyc_output/shard-$n.json"
+            done
+            if [ "$n" -ne "$SHARDS" ]; then
+              echo "::error::Expected $SHARDS Jest coverage files but found $n. A shard did not produce coverage."
+              exit 1
+            fi
+            npx --yes nyc@17.1.0 report --temp-dir .nyc_output --report-dir "$COVERAGE_DIR" \
+              --reporter=json-summary --reporter=lcov --exclude="**/.no-exclude"
+            node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const out = path.join(process.env.COVERAGE_DIR, "report.xml");
+          const files = [];
+          (function walk(dir) {
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, e.name);
+              if (e.isDirectory()) walk(p);
+              else if (e.name === "report.xml") files.push(p);
+            }
+          })(".shard-coverage");
+          if (!files.length) {
+            console.log("::warning::No JUnit report.xml found in the shard artifacts, skipping the JUnit merge");
+            process.exit(0);
+          }
+          const totals = { tests: 0, failures: 0, errors: 0, time: 0 };
+          let body = "";
+          for (const f of files.sort()) {
+            const x = fs.readFileSync(f, "utf8").replace(/<\?xml[^>]*\?>/, "").trim();
+            if (/^<testsuites\b[^>]*\/>$/.test(x)) continue;
+            const m = x.match(/^<testsuites\b([^>]*)>([\s\S]*)<\/testsuites>$/);
+            if (m) {
+              for (const k of Object.keys(totals)) {
+                const a = m[1].match(new RegExp("\\b" + k + '="([^"]*)"'));
+                if (a) totals[k] += Number(a[1]) || 0;
+              }
+              body += m[2].trim() + "\n";
+            } else {
+              body += x + "\n";
+            }
+          }
+          const attrs = Object.entries(totals).map(([k, v]) => k + '="' + v + '"').join(" ");
+          fs.writeFileSync(out, '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="merged shards" ' + attrs + ">\n" + body + "</testsuites>\n");
+          console.log("Merged " + files.length + " JUnit files into " + out);
+          EOF
+          fi
+      - name: Test Coverage Threshold Check
+        working-directory: ${{ github.workspace }}
+        if: ${{ !cancelled() && contains('failure,success', steps.developer_tests.outcome) }}
+        env:
+          COVERAGE_THRESHOLD: ${{ vars.COVERAGE_THRESHOLD }}
+          COVERAGE_DIRECTORY: ${{ inputs.dev_test_coverage_report_directory }}
+        run: |
+          node /root/generate-dev-test-coverage-report.cjs
+      - name: Test Coverage Report
+        if: ${{ !cancelled() && contains('failure,success', steps.developer_tests.outcome) && !(github.event.pull_request.merged == true) }}
+        uses: studiographene/add-pr-comment@main
+        with:
+          message-id: test-coverage-report
+          message-path: test-coverage-report.md
+      - name: Pulse - Composing Test Coverage Report for Pulse
+        id: compose_pulse_report
+        if: ${{ always() && inputs.send_dev_test_coverage_report_to_pulse && github.event.pull_request.merged == true && github.event.pull_request.base.ref == inputs.dev_test_branch }}
+        working-directory: ${{ github.workspace }}
+        env:
+          coverage_file_path: ${{ inputs.dev_test_coverage_report_directory }}/coverage-summary.json
+        run: |
+          current_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          coverage=$(jq -c '.total' "$coverage_file_path")
+
+          json_payload=$(jq -n \
+          --arg organisationId ${{ github.repository_owner_id }} \
+          --arg repoId ${{ github.repository_id }} \
+          --arg createdAt "$current_date" \
+          --argjson coverage "$coverage" \
+          '{ organisationId: $organisationId, repoId: $repoId, createdAt: $createdAt,  coverage: { "total": $coverage } }')
+
+          echo "$json_payload" > pulse-test-coverage-report.json
+      - name: Upload Test Coverage Report Artifact
+        if: ${{ always() && inputs.send_dev_test_coverage_report_to_pulse && github.event.pull_request.merged == true && github.event.pull_request.base.ref == inputs.dev_test_branch }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-test-coverage-report
+          path: pulse-test-coverage-report.json
+      - name: Developer Tests after step
+        if: ${{ inputs.developer_tests_after_step_command != '' }}
+        run: |
+          ${{ inputs.developer_tests_after_step_command }}
+      - name: Fail if any shard did not succeed
+        if: ${{ !cancelled() && needs.shard.result != 'success' }}
+        run: |
+          echo "::error::One or more test shards did not succeed (result: ${{ needs.shard.result }})"
+          exit 1
