@@ -1,0 +1,310 @@
+name: Pulse - Python Dependency Analytics
+
+# Python counterpart of pulse-dependencies-analytics-v2.yml (PX-4037). Lists the repository's
+# direct Python dependencies and its Python version, and uploads them as the
+# pulse-version-upgrades-report artifact that Pulse reads for the Version Upgrades metric.
+# Every dependency carries "ecosystem": "pypi", so Pulse looks it up on PyPI, not npm.
+
+on:
+  workflow_call:
+    inputs:
+      working_directory:
+        description: "Directory to scan for Python dependency files, relative to the repository root. Default = the whole repository"
+        type: string
+        default: "."
+      before_step_command:
+        type: string
+        default: ""
+      after_step_command:
+        type: string
+        default: ""
+
+jobs:
+  pulse_dependencies_report:
+    name: pulse_dependencies_report
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      # Runs the report script only (it needs tomllib, Python 3.11+). The project's own Python
+      # version is read from its files, not from this.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: before step
+        if: ${{ inputs.before_step_command != '' }}
+        run: |
+          ${{ inputs.before_step_command }}
+
+      - name: Read dependencies
+        env:
+          SCAN_ROOT: ${{ inputs.working_directory }}
+          REPO_NAME: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          python -m pip install --disable-pip-version-check --quiet "packaging==24.2"
+          python - pulse-version-upgrades-report.json <<'PY'
+          # Builds Pulse's pulse-version-upgrades-report for a Python repository (PX-4037).
+          #
+          # Lists the repository's direct dependencies (as package.json does for Node), from
+          # requirements*.txt, pyproject.toml (PEP 621, Poetry, uv, dependency groups) and Pipfile.
+          # A dependency's version is the exact one from the nearest lock file (uv.lock, poetry.lock,
+          # Pipfile.lock) when there is one, otherwise the version range as written, which Pulse reduces
+          # to one version. A dependency with neither, or one installed from a URL or local path, is
+          # left out: there is no released version to compare.
+          #
+          # Usage: python pulse_python_deps.py <output.json>
+          # Env: SCAN_ROOT (default "."), REPO_NAME, REPO_ID, REPO_OWNER
+          import json
+          import os
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          from packaging.requirements import InvalidRequirement, Requirement
+
+          SKIP_DIRS = {
+              ".git", "node_modules", ".venv", "venv", "env", ".tox", ".nox", "site-packages",
+              "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build",
+          }
+          REQUIREMENTS_FILE = re.compile(r"^requirements([-_.].*)?\.(txt|in)$", re.IGNORECASE)
+          HASH_OPTION = re.compile(r"\s--hash[=\s]\S+")
+
+          ROOT = Path(os.environ.get("SCAN_ROOT", ".")).resolve()
+
+
+          def warn(message):
+              print(f"::warning::{message}")
+
+
+          def normalise(name):
+              """PyPI's normalised project name (PEP 503)."""
+              return re.sub(r"[-_.]+", "-", name).lower()
+
+
+          def relative(path):
+              return str(path.relative_to(ROOT)) if path != ROOT else "."
+
+
+          def walk():
+              for directory, subdirs, files in os.walk(ROOT):
+                  subdirs[:] = sorted(d for d in subdirs if d not in SKIP_DIRS and not d.endswith(".egg-info"))
+                  for name in sorted(files):
+                      yield Path(directory) / name
+
+
+          class Scan:
+              def __init__(self):
+                  self.declared = []  # (directory, name, version range or None, source file)
+                  self.locks = {}  # directory -> {normalised name: version}
+                  self.own_projects = set()  # the repository's own packages, never a dependency
+                  self.python_versions = []  # (priority, depth, version)
+                  self.skipped = []
+
+              def add_pep508(self, directory, line, source):
+                  """One PEP 508 requirement, e.g. 'requests[socks]>=2.31; python_version<"3.12"'."""
+                  try:
+                      requirement = Requirement(line)
+                  except InvalidRequirement:
+                      warn(f"{source}: could not read requirement '{line}'")
+                      return
+                  if requirement.url:
+                      self.skipped.append(f"{requirement.name} ({source}: installed from a URL)")
+                      return
+                  self.declared.append((directory, requirement.name, str(requirement.specifier) or None, source))
+
+              def add_python_version(self, priority, directory, version):
+                  version = str(version or "").strip()
+                  if re.search(r"\d", version):
+                      depth = len(directory.relative_to(ROOT).parts)
+                      self.python_versions.append((priority, depth, version))
+
+              def read_requirements(self, path):
+                  text = path.read_text(encoding="utf-8", errors="replace")
+                  for line in text.replace("\\\n", " ").splitlines():
+                      line = HASH_OPTION.sub("", line.split(" #")[0]).strip()
+                      if not line or line.startswith("#"):
+                          continue
+                      # Options (-r, -c, --index-url, ...) are not dependencies; an editable install,
+                      # local path or bare URL has no PyPI version to compare
+                      if line.startswith(("-e", "--editable")) or line.startswith((".", "/")) or re.match(r"^[A-Za-z][\w+.-]*://", line):
+                          self.skipped.append(f"{line} ({relative(path)}: local or URL install)")
+                          continue
+                      if line.startswith("-"):
+                          continue
+                      self.add_pep508(path.parent, line, relative(path))
+
+              def read_poetry_table(self, directory, table, source):
+                  for name, spec in (table or {}).items():
+                      if name.lower() == "python":
+                          self.add_python_version(3, directory, spec if isinstance(spec, str) else "")
+                          continue
+                      if isinstance(spec, list):  # several constraints by marker: the first one
+                          spec = spec[0] if spec else None
+                      if isinstance(spec, dict):
+                          if any(key in spec for key in ("git", "path", "url")):
+                              self.skipped.append(f"{name} ({source}: git, path or URL install)")
+                              continue
+                          spec = spec.get("version")
+                      spec = (spec or "").strip()
+                      self.declared.append((directory, name, None if spec in ("", "*") else spec, source))
+
+              def read_pyproject(self, path):
+                  data = tomllib.loads(path.read_text(encoding="utf-8"))
+                  directory, source = path.parent, relative(path)
+                  project = data.get("project", {})
+                  poetry = data.get("tool", {}).get("poetry", {})
+                  for own in (project.get("name"), poetry.get("name")):
+                      if own:
+                          self.own_projects.add(normalise(own))
+                  self.add_python_version(3, directory, project.get("requires-python"))
+
+                  lines = list(project.get("dependencies", []))
+                  for group in project.get("optional-dependencies", {}).values():
+                      lines += group
+                  for group in data.get("dependency-groups", {}).values():
+                      lines += [item for item in group if isinstance(item, str)]  # skip {include-group}
+                  lines += data.get("tool", {}).get("uv", {}).get("dev-dependencies", [])
+                  for line in lines:
+                      self.add_pep508(directory, line, source)
+
+                  self.read_poetry_table(directory, poetry.get("dependencies"), source)
+                  self.read_poetry_table(directory, poetry.get("dev-dependencies"), source)
+                  for group in poetry.get("group", {}).values():
+                      self.read_poetry_table(directory, group.get("dependencies"), source)
+
+              def read_pipfile(self, path):
+                  data = tomllib.loads(path.read_text(encoding="utf-8"))
+                  directory, source = path.parent, relative(path)
+                  requires = data.get("requires", {})
+                  self.add_python_version(2, directory, requires.get("python_full_version") or requires.get("python_version"))
+                  for section in ("packages", "dev-packages"):
+                      self.read_poetry_table(directory, data.get(section), source)
+
+              def read_toml_lock(self, path):
+                  data = tomllib.loads(path.read_text(encoding="utf-8"))
+                  versions = {}
+                  for package in data.get("package", []):
+                      source = package.get("source", {})
+                      # uv lists the project itself and workspace members as editable/virtual packages
+                      if isinstance(source, dict) and ({"editable", "virtual"} & source.keys()):
+                          self.own_projects.add(normalise(package.get("name", "")))
+                          continue
+                      if package.get("name") and package.get("version"):
+                          versions[normalise(package["name"])] = package["version"]
+                  self.locks.setdefault(path.parent, {}).update(versions)
+
+              def read_pipfile_lock(self, path):
+                  data = json.loads(path.read_text(encoding="utf-8"))
+                  versions = {}
+                  for section in ("default", "develop"):
+                      for name, info in (data.get(section) or {}).items():
+                          version = (info or {}).get("version", "")
+                          if version.startswith("=="):
+                              versions[normalise(name)] = version[2:]
+                  self.locks.setdefault(path.parent, {}).update(versions)
+
+              def scan(self):
+                  readers = {
+                      "pyproject.toml": self.read_pyproject,
+                      "Pipfile": self.read_pipfile,
+                      "uv.lock": self.read_toml_lock,
+                      "poetry.lock": self.read_toml_lock,
+                      "Pipfile.lock": self.read_pipfile_lock,
+                  }
+                  for path in walk():
+                      try:
+                          if path.name in readers:
+                              readers[path.name](path)
+                          elif REQUIREMENTS_FILE.match(path.name):
+                              self.read_requirements(path)
+                          elif path.name == ".python-version":
+                              self.add_python_version(0, path.parent, path.read_text().splitlines()[0])
+                          elif path.name == "runtime.txt":
+                              self.add_python_version(1, path.parent, path.read_text().strip().removeprefix("python-"))
+                      except (OSError, ValueError, IndexError) as error:  # tomllib/json errors are ValueErrors
+                          warn(f"{relative(path)}: skipped, could not be read ({error})")
+
+              def locked_version(self, directory, name):
+                  """Version from the nearest lock file at or above the manifest's directory."""
+                  key = normalise(name)
+                  while True:
+                      if key in self.locks.get(directory, {}):
+                          return self.locks[directory][key]
+                      if directory == ROOT or ROOT not in directory.parents:
+                          return None
+                      directory = directory.parent
+
+              def dependencies(self):
+                  found = {}
+                  for directory, name, version_range, source in self.declared:
+                      if normalise(name) in self.own_projects:
+                          continue
+                      version = self.locked_version(directory, name)
+                      if not version and version_range:
+                          # A single exact pin is the version; anything else is sent as written
+                          pin = re.fullmatch(r"===?\s*([^,*\s]+)", version_range)
+                          version = pin.group(1) if pin else version_range
+                      if not version:
+                          self.skipped.append(f"{name} ({source}: no version and no lock file)")
+                          continue
+                      found.setdefault((normalise(name), version), {
+                          "dependencyName": name,
+                          "currentVersion": version,
+                          "ecosystem": "pypi",
+                      })
+                  return [found[key] for key in sorted(found)]
+
+              def core_dependencies(self):
+                  if not self.python_versions:
+                      return []
+                  # .python-version beats runtime.txt beats Pipfile beats pyproject; then the shallowest
+                  _, _, version = min(self.python_versions, key=lambda item: (item[0], item[1]))
+                  return [{"dependencyName": "python", "currentVersion": version, "ecosystem": "pypi"}]
+
+
+          def main():
+              if len(sys.argv) != 2:
+                  sys.exit("usage: pulse_python_deps.py <output.json>")
+              scan = Scan()
+              scan.scan()
+              report = {
+                  "coreDependencies": scan.core_dependencies(),
+                  "repositoryInfo": {
+                      "repoName": os.environ.get("REPO_NAME", ""),
+                      "repoId": os.environ.get("REPO_ID", ""),
+                      "repoOwner": os.environ.get("REPO_OWNER", ""),
+                  },
+                  "dependencies": scan.dependencies(),
+              }
+              Path(sys.argv[1]).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+              print(f"Python dependencies: {len(report['dependencies'])}, "
+                    f"Python version: {report['coreDependencies'][0]['currentVersion'] if report['coreDependencies'] else 'not found'}")
+              for item in scan.skipped:
+                  print(f"Skipped {item}")
+
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - name: Upload Version Upgrades Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-version-upgrades-report
+          path: pulse-version-upgrades-report.json
+
+      - name: after step
+        if: ${{ inputs.after_step_command != '' }}
+        run: |
+          ${{ inputs.after_step_command }}

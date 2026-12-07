@@ -89,6 +89,41 @@ on:
         type: string
         required: false
         default: dev  
+      run_dev_test:
+        description: "Run the developer tests job on pull requests into dev_test_branch. Default = false"
+        type: boolean
+        required: false
+        default: false
+      developer_tests_job_runner:
+        description: "GitHub action Jobs runtime for the developer tests job. Default = ubuntu-latest"
+        type: string
+        required: false
+        default: "ubuntu-latest"
+      dev_test_install_command:
+        description: "Command that installs the project, its test runner and pytest-cov"
+        type: string
+        required: false
+        default: "pip install -r requirements.txt pytest pytest-cov"
+      dev_test_command:
+        description: "Command that runs the tests and writes coverage.py's JSON report to dev_test_coverage_report_path"
+        type: string
+        required: false
+        default: "pytest --cov --cov-branch --cov-report=json:coverage.json"
+      dev_test_coverage_report_path:
+        description: "Path of coverage.py's JSON report (coverage json / --cov-report=json) written by dev_test_command"
+        type: string
+        required: false
+        default: "coverage.json"
+      send_dev_test_coverage_report_to_pulse:
+        description: "A boolean value to enable sending the test coverage report to Pulse"
+        type: boolean
+        required: false
+        default: false
+      pulse_dependencies_working_directory:
+        description: "Directory the Pulse Version Upgrades report reads Python dependency files from. Default = the whole repository"
+        type: string
+        required: false
+        default: "."
 
 permissions:
   # Required to upload SARIF file to CodeQL. See: https://github.com/github/codeql-action/issues/2117
@@ -704,6 +739,134 @@ jobs:
     if: ${{ github.event.pull_request.merged == true && contains(inputs.dev_test_branch, github.event.pull_request.base.ref) }}
     uses: studiographene/github-action-workflows/.github/workflows/pulse-work-break-down-v2.yml@master
     secrets: inherit
+
+  # Pulse (PX-4037): the same three Technical tab reports nodejs-ci.yml sends. Like the
+  # pulse_work_break_down job above, they run only when a pull request is merged, so the calling
+  # workflow must also trigger on closed pull requests (see README-python-ci.md).
+  pulse_security_scans:
+    name: pulse_security_scans
+    if: ${{ github.event.pull_request.merged == true }}
+    # The scan runs in a private ghcr.io image, which needs packages: read (as the sast job below)
+    permissions:
+      contents: read
+      packages: read
+    uses: studiographene/github-action-workflows/.github/workflows/pulse-sast-analytics-v2.yml@master
+    secrets: inherit
+    with:
+      semgrep_options: ${{ inputs.semgrep_options }}
+
+  pulse_version_upgrades:
+    name: pulse_version_upgrades
+    if: ${{ github.event.pull_request.merged == true && contains(inputs.dev_test_branch, github.event.pull_request.base.ref) }}
+    permissions:
+      contents: read
+    uses: studiographene/github-action-workflows/.github/workflows/pulse-dependencies-analytics-python.yml@master
+    secrets: inherit
+    with:
+      working_directory: ${{ inputs.pulse_dependencies_working_directory }}
+
+  developer_tests:
+    name: developer_tests
+    runs-on: ${{ inputs.developer_tests_job_runner }}
+    permissions:
+      contents: read
+    if: ${{ inputs.run_dev_test && !(contains(fromJSON('["github-actions[bot]", "dependabot[bot]"]'), github.actor)) && (github.event_name == 'pull_request') && !contains(inputs.excluded_jobs, 'developer_tests') && contains(inputs.dev_test_branch, github.event.pull_request.base.ref) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install dependencies
+        run: |
+          ${{ inputs.dev_test_install_command }}
+
+      - name: Tests
+        id: developer_tests
+        run: |
+          ${{ inputs.dev_test_command }}
+
+      # Sent even when tests fail, as nodejs-ci.yml does: coverage still describes the merged code
+      - name: Pulse - Composing Test Coverage Report for Pulse
+        if: ${{ !cancelled() && contains('failure,success', steps.developer_tests.outcome) && inputs.send_dev_test_coverage_report_to_pulse && github.event.pull_request.merged == true }}
+        env:
+          COVERAGE_JSON: ${{ inputs.dev_test_coverage_report_path }}
+          ORG_ID: ${{ github.repository_owner_id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          python - "$COVERAGE_JSON" pulse-test-coverage-report.json <<'PY'
+          # Turns coverage.py's JSON report (`coverage json`, or pytest --cov-report=json) into Pulse's
+          # pulse-test-coverage-report, which uses Istanbul's coverage-summary shape (PX-4037).
+          # Pulse shows line coverage. coverage.py measures statements, so lines and statements carry the
+          # same figures. Branches are filled when coverage ran with --branch. coverage.py has no function
+          # totals, so functions report nothing measured (0 of 0, which Istanbul reports as 100%).
+          #
+          # Usage: python pulse_python_coverage.py <coverage.json> <output.json>
+          # Env: ORG_ID, REPO_ID
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+
+
+          def metric(covered, total, skipped=0):
+              return {
+                  "total": total,
+                  "covered": covered,
+                  "skipped": skipped,
+                  "pct": round(covered * 100 / total, 2) if total else 100,
+              }
+
+
+          def main():
+              if len(sys.argv) != 3:
+                  sys.exit("usage: pulse_python_coverage.py <coverage.json> <output.json>")
+              source, output = sys.argv[1], sys.argv[2]
+              try:
+                  with open(source, encoding="utf-8") as file:
+                      totals = json.load(file)["totals"]
+                  lines = metric(int(totals["covered_lines"]), int(totals["num_statements"]),
+                                 int(totals.get("excluded_lines", 0)))
+                  branches = metric(int(totals.get("covered_branches", 0)), int(totals.get("num_branches", 0)))
+              except (OSError, ValueError, KeyError, TypeError) as error:
+                  # Not failing the run: the merge already happened, and no report is better than a wrong one
+                  print(f"::warning::No Pulse test coverage report: could not read {source} ({error!r})")
+                  return
+              report = {
+                  "organisationId": os.environ.get("ORG_ID", ""),
+                  "repoId": os.environ.get("REPO_ID", ""),
+                  "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "coverage": {
+                      "total": {
+                          "lines": lines,
+                          "statements": dict(lines),
+                          "functions": metric(0, 0),
+                          "branches": branches,
+                      }
+                  },
+              }
+              with open(output, "w", encoding="utf-8") as file:
+                  json.dump(report, file)
+              print(f"Pulse test coverage: {lines['pct']}% of lines")
+
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - name: Upload Test Coverage Report Artifact
+        if: ${{ !cancelled() && contains('failure,success', steps.developer_tests.outcome) && inputs.send_dev_test_coverage_report_to_pulse && github.event.pull_request.merged == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-test-coverage-report
+          path: pulse-test-coverage-report.json
+          # The step above leaves no file, with a warning, when there was no coverage to read
+          if-no-files-found: warn
 
   SAST:
     name: sast
