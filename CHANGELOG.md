@@ -1,5 +1,50 @@
 # Changelog
 
+## [2.5.0](https://github.com/studiographene/github-action-workflows/compare/v2.4.0...v2.5.0) (2026-12-07)
+
+
+### Features
+
+* add to test dvelopertest in fuze ([f69bbb3](https://github.com/studiographene/github-action-workflows/commit/f69bbb38a5bb7adeb22c79aade253836d7b8faf8))
+* added pulse technical jobs to mobile ci ([ebc63d2](https://github.com/studiographene/github-action-workflows/commit/ebc63d20f1c57d8cc81c57309c2ea8be2ec10e66))
+* added pulse technical jobs to mobile ci ([#100](https://github.com/studiographene/github-action-workflows/issues/100)) ([8c50497](https://github.com/studiographene/github-action-workflows/commit/8c50497022f85457eb16f61149b43b65213c3fda))
+* added support for custom image usages in devloper tests job ([7359bf0](https://github.com/studiographene/github-action-workflows/commit/7359bf063626ec104da61f9d485aebb3ad4cc430))
+* added support for custom image usages in devloper tests job ([#102](https://github.com/studiographene/github-action-workflows/issues/102)) ([e78d2c6](https://github.com/studiographene/github-action-workflows/commit/e78d2c66e09ded945f1821ab9f944a5d8b8a81d5))
+* **DEVOPS-0:** add opt-in Node image inputs for CI and security scans ([7927b1f](https://github.com/studiographene/github-action-workflows/commit/7927b1fe142924ea9deca23b9c53a7180107a849))
+* **DEVOPS-0:** add opt-in Node image inputs for CI and security scans ([#120](https://github.com/studiographene/github-action-workflows/issues/120)) ([560d4ca](https://github.com/studiographene/github-action-workflows/commit/560d4cac95f3330e1649497a3496c4dd821b9de0))
+* **DEVOPS-0:** switch pulse SAST scan to semgrep JSON output ([7d7d25e](https://github.com/studiographene/github-action-workflows/commit/7d7d25ed4d58221166198c4a199df6c3061bb71f))
+* **DEVOPS-0:** switch pulse SAST scan to semgrep JSON output ([#111](https://github.com/studiographene/github-action-workflows/issues/111)) ([9d23774](https://github.com/studiographene/github-action-workflows/commit/9d237743a22079aef7f79fd2daad134e8648acc8))
+* **DEVOPS-220:** add sharded developer tests workflow for nodejs ([3c9543e](https://github.com/studiographene/github-action-workflows/commit/3c9543e0a73f5e20cf13fd1a6942acff9254bd0d))
+* **DEVOPS-220:** add sharded developer tests workflow for nodejs ([#121](https://github.com/studiographene/github-action-workflows/issues/121)) ([f40c5a4](https://github.com/studiographene/github-action-workflows/commit/f40c5a42e16086527d925a98b9278f72ce44fd74))
+* **DEVOPS-220:** support jest in the sharded developer tests workflow ([bc95ca6](https://github.com/studiographene/github-action-workflows/commit/bc95ca69de3f7d6023a08241b0a97c601aa4f68c))
+* **DEVOPS-220:** support jest in the sharded developer tests workflow ([#122](https://github.com/studiographene/github-action-workflows/issues/122)) ([bcfff84](https://github.com/studiographene/github-action-workflows/commit/bcfff84409618b7d308bb499ccd0ba8bb10e2852))
+* **PX-3961:** add a code-based fingerprint to each SAST v2 finding ([38319c1](https://github.com/studiographene/github-action-workflows/commit/38319c1a7b19eac8a868bac27a7e88382675004f))
+* **PX-3961:** add scan metadata and raw semgrep output to SAST artifact ([588e9a6](https://github.com/studiographene/github-action-workflows/commit/588e9a6177dd61cdd1d2bc564ca747698c55f0f5))
+* **PX-3961:** add scan metadata and raw semgrep output to SAST artifact ([#113](https://github.com/studiographene/github-action-workflows/issues/113)) ([89f626f](https://github.com/studiographene/github-action-workflows/commit/89f626f1d80b878379b533f0824c10ba162b063a))
+* **PX-3961:** fingerprint secret-type findings with an HMAC ([c89055a](https://github.com/studiographene/github-action-workflows/commit/c89055a197c67f727635fd65f3aa138baaad5598))
+* **PX-3961:** record whether a SAST scan is on the dev_test_branch ([a974f29](https://github.com/studiographene/github-action-workflows/commit/a974f29de5b0927a8ff0ae5f4cb53dae25f8110a))
+* update ci for external repo ([25d551a](https://github.com/studiographene/github-action-workflows/commit/25d551a4cd9d7752351052104100308efcf9735f))
+* update ci for external repo ([#106](https://github.com/studiographene/github-action-workflows/issues/106)) ([a81a2c7](https://github.com/studiographene/github-action-workflows/commit/a81a2c7696f67c31513088d8699b5b9b41850c46))
+* update python ci for external repo ([8f435ab](https://github.com/studiographene/github-action-workflows/commit/8f435ab816790a4c6b3a73e5aade31866a1c9b31))
+* update python ci for external repo ([#104](https://github.com/studiographene/github-action-workflows/issues/104)) ([8ca52c0](https://github.com/studiographene/github-action-workflows/commit/8ca52c0c1b4feb9487d731099e2af9099465f361))
+
+
+### Bug Fixes
+
+* add JWT_SECRET to fuze developer_tests env ([7d1c219](https://github.com/studiographene/github-action-workflows/commit/7d1c219031deaaa8e83977bfdbb1d2fcb7adbfa7))
+* build TypeScript before running migrations in fuze developer_tests ([3aadf7f](https://github.com/studiographene/github-action-workflows/commit/3aadf7f8f77d42df4ae30296f46423d3dbe41155))
+* **DEVOPS-0:** align mobile lockfile artifact name with security-scans ([f581e8a](https://github.com/studiographene/github-action-workflows/commit/f581e8a5f330067b499fff382371393ddd6ce1eb))
+* **DEVOPS-0:** align mobile lockfile artifact name with security-scans ([#114](https://github.com/studiographene/github-action-workflows/issues/114)) ([d812bf9](https://github.com/studiographene/github-action-workflows/commit/d812bf9b6a5645c9f4b1675600e077c86bd6ba65))
+* **DEVOPS-0:** close Gitleaks scan gaps found in review ([8d1885a](https://github.com/studiographene/github-action-workflows/commit/8d1885ace1eda3b0cc9b622ec7875ef75652be15))
+* **DEVOPS-0:** fail closed on octopus merges in the Gitleaks scan ([74ead37](https://github.com/studiographene/github-action-workflows/commit/74ead3747a2c116ba31f6be8d65a13bb14b54b3d))
+* **DEVOPS-0:** make the Gitleaks job actually scan commits ([0996e65](https://github.com/studiographene/github-action-workflows/commit/0996e654c5d7bc5f3088f127997c0bca45521e24))
+* **DEVOPS-0:** make the Gitleaks job actually scan commits ([#117](https://github.com/studiographene/github-action-workflows/issues/117)) ([5aa2c72](https://github.com/studiographene/github-action-workflows/commit/5aa2c7208b19457a5167d54ab29431006913ad18))
+* **ENB-0:** pull CI container images from GHCR instead of ECR Public ([#108](https://github.com/studiographene/github-action-workflows/issues/108)) ([4f57d6d](https://github.com/studiographene/github-action-workflows/commit/4f57d6d18f0e9f79d7347f52ac988dcf6650318b))
+* **PX-3961:** point the SAST v2 job at master before merging ([4de75fe](https://github.com/studiographene/github-action-workflows/commit/4de75fedbe7e25fecc9ab1af711a1cb7d9bdacf4))
+* **PX-3961:** point the SAST v2 job at master before merging ([#118](https://github.com/studiographene/github-action-workflows/issues/118)) ([6cb9507](https://github.com/studiographene/github-action-workflows/commit/6cb9507c37591d9c54bc3cd21b5c95a573668552))
+* **PX-3961:** update pulse_security_scans action reference ([8a4fbb5](https://github.com/studiographene/github-action-workflows/commit/8a4fbb56440e869006744109478741779b9f4a1d))
+* **PX-3961:** use merge commit and merged-PR default-branch check in SAST artifact ([62cc5b5](https://github.com/studiographene/github-action-workflows/commit/62cc5b59901d49657e0c36449254beef99ebb468))
+
 ## [2.4.0](https://github.com/studiographene/github-action-workflows/compare/v2.3.1...v2.4.0) (2026-03-30)
 
 
