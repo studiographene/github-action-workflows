@@ -22,10 +22,10 @@ on:
         required: false
         default: 4
       job_runner:
-        description: "Runner for the shard and merge jobs. Default = ubuntu-latest"
+        description: "Runner for the shard and merge jobs. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       package_manager:
         description: "npm, yarn or pnpm"
         type: string
@@ -90,7 +90,7 @@ on:
 jobs:
   prepare:
     name: prepare_shards
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     if: ${{ !(contains(fromJSON('["github-actions[bot]", "dependabot[bot]"]'), github.actor)) && (github.event_name != 'issue_comment') && contains(inputs.dev_test_branch, github.event.pull_request.base.ref) }}
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -119,7 +119,7 @@ jobs:
   shard:
     name: developer_tests_shard_${{ matrix.shard }}
     needs: prepare
-    runs-on: ${{ inputs.job_runner }}
+    runs-on: ${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: read
@@ -223,7 +223,7 @@ jobs:
     name: developer_tests_merge
     needs: [prepare, shard]
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
-    runs-on: ${{ inputs.job_runner }}
+    runs-on: ${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: read
