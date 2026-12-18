@@ -17,35 +17,35 @@ on:
         required: false
     inputs:
       job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       security_scans_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       caching_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       linting_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       build_test_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       container_scan_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       PULSE_URL:
         type: string
         default: "https://a0lrn1xwl4.execute-api.eu-west-1.amazonaws.com"
@@ -189,7 +189,7 @@ on:
 jobs:
   caching:
     name: cache_module
-    runs-on: ${{ inputs.caching_job_runner }}
+    runs-on: ${{ inputs.caching_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       packages: read
       contents: read
@@ -294,7 +294,7 @@ jobs:
   eslint:
     needs: caching
     name: eslint_scan
-    runs-on: ${{ inputs.linting_job_runner }}
+    runs-on: ${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       packages: read
       contents: read
@@ -349,7 +349,7 @@ jobs:
   build_test:
     needs: caching
     name: build_test
-    runs-on: ${{ inputs.build_test_job_runner }}
+    runs-on: ${{ inputs.build_test_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       packages: read
       contents: read
@@ -404,7 +404,7 @@ jobs:
   developer_tests:
     needs: caching
     name: developer_tests
-    runs-on: ${{ inputs.job_runner }}
+    runs-on: ${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       issues: write

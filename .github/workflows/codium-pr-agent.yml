@@ -15,7 +15,7 @@ on:
 jobs:
   pr_agent:
     name: pr_agent
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       issues: write
       pull-requests: write

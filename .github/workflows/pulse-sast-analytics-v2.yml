@@ -22,7 +22,7 @@ on:
 
 jobs:
   pulse_sast_report:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     container:
       image: ghcr.io/studiographene/ci:node-22-alpine
       credentials:

@@ -1,0 +1,48 @@
+checkov-terraform-iac-scan-external.yml:tf_fmt:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+checkov-terraform-iac-scan.yml:tf_fmt:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+checkov-terraform-iac-scan.yml:iac_scan:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+codium-pr-agent.yml:pr_agent:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+mobile-nodejs-ci.yml:technology_based_scans:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-external.yml:caching:${{ inputs.caching_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-external.yml:generate_sbom:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-external.yml:gitleaks:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-external.yml:dependency_scan:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-external.yml:eslint:${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-fuze.yml:caching:${{ inputs.caching_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-fuze.yml:eslint:${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-fuze.yml:build_test:${{ inputs.build_test_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci-fuze.yml:developer_tests:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci.yml:caching:${{ inputs.caching_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci.yml:eslint:${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci.yml:build_test:${{ inputs.build_test_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-ci.yml:developer_tests:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-dev-tests-sharded.yml:prepare:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-dev-tests-sharded.yml:shard:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+nodejs-dev-tests-sharded.yml:merge:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pr-check.yml:pr_check:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-dependencies-analytics-v2.yml:pulse_dependencies_report:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-dependencies-analytics.yml:pulse_dependencies_report:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-sast-analytics-v2.yml:pulse_sast_report:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-sast-analytics.yml:pulse_sast_report:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-work-break-down-v2.yml:pulse_work_break_down:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+pulse-work-break-down.yml:pulse_work_break_down:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci-external.yml:report_osv:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci-external.yml:gitleaks:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci-external.yml:garak:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:lint:${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:report_osv:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:gitleaks:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:license_scan:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:garak:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+python-ci.yml:SAST:${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+release-please.yml:tagging_validation:ubuntu-latest
+release-please.yml:release_please:ubuntu-latest
+security-scans.yml:SAST:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+security-scans.yml:gitleaks:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+security-scans.yml:generate_sbom:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+security-scans.yml:license_scan:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+security-scans.yml:dependency_scan:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+this-repo-runner-switch-test.yml:inventory:${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+this-repo-switch-probe.yml:probe:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+trivy-container-scan.yml:detect_dockerfile_paths:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+trivy-container-scan.yml:containers_scan:${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
