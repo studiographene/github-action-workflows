@@ -1,0 +1,28 @@
+name: Runner switch probe
+
+on:
+  workflow_call:
+    inputs:
+      job_runner:
+        type: string
+        default: ""
+      expect_image_os:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ${{ inputs.job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Check the selected image in this job
+        env:
+          EXPECTED: ${{ inputs.expect_image_os }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXPECTED" || "${ImageOS:-}" != "$EXPECTED" ]]; then
+            printf 'Expected ImageOS %s, got %s\n' "$EXPECTED" "${ImageOS:-unset}" >&2
+            exit 1
+          fi

@@ -24,7 +24,7 @@ jobs:
   pulse_work_break_down:
     if: false  # Disabling it as it is integrated under nodejs-ci.yml
     name: pulse-work-break-down
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       issues: write
