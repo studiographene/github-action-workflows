@@ -9,20 +9,20 @@ on:
         required: false
         default: "3.9"
       linting_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       container_scan_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       security_scans_job_runner:
-        description: "GitHub action Jobs runtime. For example GitHub default runtimes like ubuntu-latest or you custome runtime. Default = ubuntu-latest"
+        description: "Runner label. Leave empty to use CI_LINUX_RUNNER or fall back to ubuntu-latest."
         type: string
         required: false
-        default: "ubuntu-latest"
+        default: ""
       excluded_jobs:
         type: string
         default: ""
@@ -102,7 +102,7 @@ permissions:
 jobs:
   lint:
     name: lint
-    runs-on: ${{ inputs.linting_job_runner }}
+    runs-on: ${{ inputs.linting_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       issues: write
@@ -273,7 +273,7 @@ jobs:
 
   report_osv:
     name: OSV Scanner report
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: osv
     if: always()
     permissions:
@@ -424,7 +424,7 @@ jobs:
 
   gitleaks:
     name: gitleaks
-    runs-on: ${{ inputs.security_scans_job_runner }}
+    runs-on: ${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: read
@@ -555,7 +555,7 @@ jobs:
 
   license_scan:
     name: License Scanner
-    runs-on: ${{ inputs.security_scans_job_runner }}
+    runs-on: ${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     if: ${{ !contains( inputs.excluded_jobs, 'license_scan' ) }}
     permissions:
       contents: read
@@ -669,7 +669,7 @@ jobs:
 
   garak:
     name: garak
-    runs-on: ${{ inputs.security_scans_job_runner }}
+    runs-on: ${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     if: ${{ inputs.garak_command != '' && !contains(inputs.excluded_jobs, 'garak') && !(contains(fromJSON('["dependabot[bot]", "github-actions[bot]"]'), github.actor)) && (github.event_name != 'issue_comment') && !(github.event.pull_request.merged == true) }}
     permissions:
       contents: read
@@ -707,7 +707,7 @@ jobs:
 
   SAST:
     name: sast
-    runs-on: ${{ inputs.security_scans_job_runner }}
+    runs-on: ${{ inputs.security_scans_job_runner || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       packages: read
       contents: read

@@ -50,6 +50,7 @@ permissions:
 jobs:
   tagging_validation:
     name: tagging_validation
+    # Keep release version commits on GitHub to avoid interrupted tag changes.
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'pull_request' }}
     env:
@@ -154,6 +155,7 @@ jobs:
           git push origin ${HEAD_BRANCH}
 
   release_please:
+    # Keep publishing on GitHub to avoid an interrupted release.
     runs-on: ubuntu-latest
     if: ${{ github.ref_name == (inputs.TARGET_BRANCH != '' && inputs.TARGET_BRANCH || github.event.repository.default_branch) }}
     outputs:

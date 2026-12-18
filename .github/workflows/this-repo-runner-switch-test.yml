@@ -1,0 +1,66 @@
+name: Runner switch
+
+on: pull_request
+
+# The owner sets CI_LINUX_RUNNER to ubuntu-24.04 on this repository only.
+# Keep the two images distinct when GitHub moves ubuntu-latest.
+env:
+  VARIABLE_IMAGE_OS: ubuntu24
+  LATEST_IMAGE_OS: ubuntu26
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    outputs:
+      variable: ${{ steps.images.outputs.variable }}
+      latest: ${{ steps.images.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: scripts/list-runs-on.sh --check
+      # A reusable workflow call can read needs outputs but cannot read env.
+      - id: images
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$VARIABLE_IMAGE_OS" || -z "$LATEST_IMAGE_OS" || "$VARIABLE_IMAGE_OS" == "$LATEST_IMAGE_OS" ]]; then
+            echo "Expected two distinct hosted images" >&2
+            exit 1
+          fi
+          echo "variable=$VARIABLE_IMAGE_OS" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST_IMAGE_OS" >> "$GITHUB_OUTPUT"
+
+  variable:
+    needs: inventory
+    uses: ./.github/workflows/this-repo-switch-probe.yml
+    with:
+      expect_image_os: ${{ needs.inventory.outputs.variable }}
+
+  explicit:
+    needs: inventory
+    uses: ./.github/workflows/this-repo-switch-probe.yml
+    with:
+      job_runner: ubuntu-latest
+      expect_image_os: ${{ needs.inventory.outputs.latest }}
+
+  empty:
+    needs: inventory
+    uses: ./.github/workflows/this-repo-switch-probe.yml
+    with:
+      job_runner: ""
+      expect_image_os: ${{ needs.inventory.outputs.variable }}
+
+  matrix:
+    needs: inventory
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [1, 2, 3]
+    name: Matrix leg ${{ matrix.leg }}
+    uses: ./.github/workflows/this-repo-switch-probe.yml
+    with:
+      expect_image_os: ${{ needs.inventory.outputs.variable }}

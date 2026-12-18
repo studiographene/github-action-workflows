@@ -33,7 +33,7 @@ jobs:
     name: tf_fmt
     permissions:
       contents: write # for making commit
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     env:
       HEAD_BRANCH: ${{ github.head_ref }}
     steps:

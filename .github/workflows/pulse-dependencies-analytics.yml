@@ -16,7 +16,7 @@ on:
 jobs:
   pulse_dependencies_report:
     if: false  # Disabling it as it is integrated under nodejs-ci.yml
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout
