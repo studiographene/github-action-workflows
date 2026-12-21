@@ -22,6 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/list-runs-on.sh --check
+      - run: scripts/check-run-injection.sh
       # A reusable workflow call can read needs outputs but cannot read env.
       - id: images
         shell: bash

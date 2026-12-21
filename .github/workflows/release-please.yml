@@ -132,13 +132,15 @@ jobs:
           git config user.name ${{ env.GIT_COMMIT_BOT_USER_NAME }}
           git config user.email ${{ env.GIT_COMMIT_BOT_EMAIL_ID }}
           git commit --allow-empty -m "chore: post HotFix, resetting tag name to regular ${NEW_SEM_VER}" -m "Release-As: ${NEW_SEM_VER}"
-          git push origin ${HEAD_BRANCH}
+          git push origin "$HEAD_BRANCH"
       - name: Generate HotFix tag name
         if: ${{ startsWith(github.head_ref, 'hotfix/') && github.base_ref == github.event.repository.default_branch }}
         id: generate_hotfix_tag_name
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
         run: |
-          echo ${{ github.head_ref }}
-          SLICED_HOTFIX_TAG_NAME=$(basename ${{ github.head_ref }})
+          echo "$HEAD_BRANCH"
+          SLICED_HOTFIX_TAG_NAME=$(basename "$HEAD_BRANCH")
           echo "HotFix tag name: ${SLICED_HOTFIX_TAG_NAME}"
           echo "HOTFIX_TAG_NAME=${SLICED_HOTFIX_TAG_NAME}" >> ${GITHUB_OUTPUT}
       - name: commit release-as hotfix tag
@@ -152,7 +154,8 @@ jobs:
           git config user.name ${{ env.GIT_COMMIT_BOT_USER_NAME }}
           git config user.email ${{ env.GIT_COMMIT_BOT_EMAIL_ID }}
           git commit --allow-empty -m "chore: ${HOTFIX_TAG_NAME}" -m "Release-As: ${HOTFIX_TAG_NAME}"
-          git push origin ${HEAD_BRANCH}
+          # Keep the default push when this step has no explicit branch.
+          git push origin ${HEAD_BRANCH:+"$HEAD_BRANCH"}
 
   release_please:
     # Keep publishing on GitHub to avoid an interrupted release.
