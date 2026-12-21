@@ -42,8 +42,8 @@ jobs:
         id: pr_title_check
         env:
           PATTERN: ${{ steps.pr_conventional_regex_pattern.outputs.PATTERN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          PR_TITLE="${{ github.event.pull_request.title }}"
           echo "PR_TITLE: ${PR_TITLE}"
           if [[ ! "$PR_TITLE" =~ $PATTERN ]]; then
             echo "::error::❌ Invalid PR title format. Expected format: <type>(<JIRA-TICKET>): <description>. Example: feat(ABC-123): add login functionality"
@@ -57,18 +57,24 @@ jobs:
       - name: Fetch base and head refs
         # Run this step even if PR title check result is: failed
         if: ${{ !cancelled() || contains('failure', steps.pr_title_check.outcome) }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          git fetch origin ${{ github.base_ref }}:${{ github.base_ref }}
-          git fetch origin ${{ github.head_ref }}:${{ github.head_ref }}
+          git fetch origin "$BASE_REF:$BASE_REF"
+          git fetch origin "$HEAD_REF:$HEAD_REF"
 
       - name: Get all commits in the PR
         # Run this step even if PR title check result is: failed
         if: ${{ !cancelled() || contains('failure', steps.pr_title_check.outcome) }}
         id: get_commits
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           # Fetch the list of commits between the PR base and head
           # skipping merge commits using `--no-merges` since those wont be in conventional format
-          PR_COMMITS=$(git log origin/${{ github.base_ref }}..origin/${{ github.head_ref }} --no-merges --pretty=format:%s)
+          PR_COMMITS=$(git log "origin/$BASE_REF..origin/$HEAD_REF" --no-merges --pretty=format:%s)
           echo "COMMITS<<EOF" >> $GITHUB_ENV
           echo "$PR_COMMITS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV

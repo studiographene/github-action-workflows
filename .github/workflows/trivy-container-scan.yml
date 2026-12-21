@@ -127,10 +127,14 @@ jobs:
           env:
             DOCKERFILE_PATH: ${{ matrix.dockerfile_paths }}
             IMAGE_ID: ${{ inputs.docker_build_image_id }}
-            FINAL_DOCKER_BUILD_COMMAND: ${{ inputs.docker_build_command != '' && inputs.docker_build_command || format('docker build --build-arg NPM_TOKEN={0} -f {1} -t {2} .', secrets.NPM_TOKEN != '' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN, matrix.dockerfile_paths, inputs.docker_build_image_id) }}
+            FINAL_DOCKER_BUILD_COMMAND: ${{ inputs.docker_build_command }}
           run: |
-            echo "$FINAL_DOCKER_BUILD_COMMAND"
-            eval "$FINAL_DOCKER_BUILD_COMMAND"
+            if [ -n "$FINAL_DOCKER_BUILD_COMMAND" ]; then
+              # Caller-supplied command from the calling workflow file. Never print it: it can hold a token.
+              eval "$FINAL_DOCKER_BUILD_COMMAND"
+            else
+              docker build --build-arg NPM_TOKEN -f "$DOCKERFILE_PATH" -t "$IMAGE_ID" .
+            fi
 
         - name: Creating Trivy report PR comment template file
           run: |
@@ -146,7 +150,7 @@ jobs:
 
         - name: Trivy container vulnerability scan
           id: container_scan
-          uses: aquasecurity/trivy-action@master
+          uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
           continue-on-error: true
           with:
             image-ref: ${{ inputs.docker_build_image_id }}
@@ -162,6 +166,8 @@ jobs:
 
         - name: Create container vulnerability report
           id: container_scan_report_generation
+          env:
+            DOCKERFILE_PATH: ${{ matrix.dockerfile_paths }}
           if: ${{ !cancelled()  }}
           shell: bash
           run: |
@@ -169,13 +175,13 @@ jobs:
             SCAN_OUTCOME='${{ steps.container_scan.outcome }}'
             if [ "$SCAN_OUTCOME" == "failure" ]
             then
-              echo "### :warning: Vulnerabilities detected Dockerfile path \[ ${{ matrix.dockerfile_paths }} \]:<br>The following vulnerabilities of HIGH or CRITICAL severity has been detected in the code. Please resolve these before merging the pull request.<br><br>" >> container_scan_prcomment.md
+              echo "### :warning: Vulnerabilities detected Dockerfile path \[ $DOCKERFILE_PATH \]:<br>The following vulnerabilities of HIGH or CRITICAL severity has been detected in the code. Please resolve these before merging the pull request.<br><br>" >> container_scan_prcomment.md
               cat trivyreport.md >> container_scan_prcomment.md
               echo "::error::Vulnerabilities found! Find the scan report in the PR comment if this scan was triggered by PR"
               exit 1
             elif [ "$SCAN_OUTCOME" == "success" ]
             then
-              echo "### :rainbow: Dockerfile path \[ ${{ matrix.dockerfile_paths }} \]: No vulnerabilities of HIGH or CRITICAL severity detected" >> container_scan_prcomment.md
+              echo "### :rainbow: Dockerfile path \[ $DOCKERFILE_PATH \]: No vulnerabilities of HIGH or CRITICAL severity detected" >> container_scan_prcomment.md
               exit 0
             fi
 
