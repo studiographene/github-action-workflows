@@ -19,7 +19,7 @@ on:
 jobs:
   pulse_sast_report:
     if: false  # Disabling it as it is integrated under nodejs-ci.yml
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     container:
       image: ghcr.io/studiographene/ci:node-20-alpine
       credentials:

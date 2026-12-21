@@ -49,7 +49,7 @@ on:
 jobs:
   technology_based_scans:
     name: technology_based_scans
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       packages: read
       contents: read
